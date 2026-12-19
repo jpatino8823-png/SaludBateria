@@ -119,7 +119,7 @@ class BatteryReader(private val ctx: Context) {
         var healthPct: Int? = null
         var healthSrc = ""
         if (Build.VERSION.SDK_INT >= 34) {
-            val soh = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATE_OF_HEALTH)
+            val soh = bm.getIntProperty(10) // BATTERY_PROPERTY_STATE_OF_HEALTH
             if (soh in 1..100) {
                 healthPct = soh
                 healthSrc = "Reportado por el sistema"
