@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -17,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -62,16 +65,54 @@ class MainActivity : Activity() {
         }
     }
 
+    private var ready = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("crash", MODE_PRIVATE)
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            try {
+                prefs.edit().putString("trace", Log.getStackTraceString(e)).commit()
+            } catch (x: Exception) { }
+            Process.killProcess(Process.myPid())
+        }
+        val prev = prefs.getString("trace", null)
+        if (prev != null) {
+            prefs.edit().remove("trace").apply()
+            showCrash(prev)
+            return
+        }
         reader = BatteryReader(this)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         buildUi()
+        ready = true
+    }
+
+    private fun showCrash(trace: String) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(48), dp(16), dp(16))
+            setBackgroundColor(0xFF10151C.toInt())
+        }
+        root.addView(tv("La app falló la última vez. Copia este error y envíaselo a Claude:", 16f, Color.WHITE, true))
+        val t = tv(trace.take(3000), 11f, GREY)
+        t.setTextIsSelectable(true)
+        val sv = ScrollView(this)
+        sv.addView(t)
+        root.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(button("Copiar error") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("error", trace))
+            Toast.makeText(this, "Error copiado", Toast.LENGTH_SHORT).show()
+        })
+        root.addView(button("Reintentar") { recreate() })
+        setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
+        if (!ready) return
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         lastIntent = if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
