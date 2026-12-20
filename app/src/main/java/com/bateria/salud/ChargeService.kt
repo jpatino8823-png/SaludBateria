@@ -25,9 +25,19 @@ class ChargeService : Service() {
         }
     }
 
+    private var wasPlugged = false
+    private var lastShow = 0L
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (i.action == Intent.ACTION_POWER_CONNECTED) showCharging(c)
+            when (i.action) {
+                Intent.ACTION_POWER_CONNECTED -> showCharging(c)
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val plugged = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
+                    if (plugged && !wasPlugged) showCharging(c)
+                    wasPlugged = plugged
+                }
+            }
         }
     }
 
@@ -54,12 +64,16 @@ class ChargeService : Service() {
             } else {
                 startForeground(1, n)
             }
-            val filter = IntentFilter(Intent.ACTION_POWER_CONNECTED)
-            if (Build.VERSION.SDK_INT >= 33) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+            }
+            val sticky = if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 registerReceiver(receiver, filter)
             }
+            wasPlugged = (sticky?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         } catch (e: Throwable) {
             stopSelf()
         }
@@ -75,6 +89,9 @@ class ChargeService : Service() {
     }
 
     private fun showCharging(c: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastShow < 4000) return
+        lastShow = now
         val i = Intent(c, ChargingActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         try {

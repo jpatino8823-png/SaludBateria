@@ -1,6 +1,7 @@
 package com.bateria.salud
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
     }
 
     private var ready = false
+    private var askedOverlay = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,7 +122,20 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!ready) return
-        if (cfg.getBoolean("screen", true)) ChargeService.start(this)
+        if (cfg.getBoolean("screen", true)) {
+            ChargeService.start(this)
+            if (!Settings.canDrawOverlays(this) && !askedOverlay) {
+                askedOverlay = true
+                AlertDialog.Builder(this)
+                    .setTitle("Permiso necesario")
+                    .setMessage("Para abrir la pantalla de carga automáticamente al conectar el cargador, activa \"Mostrar sobre otras apps\" para esta app.")
+                    .setPositiveButton("Activar") { _, _ ->
+                        openSafely(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    }
+                    .setNegativeButton("Después", null)
+                    .show()
+            }
+        }
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         lastIntent = if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
