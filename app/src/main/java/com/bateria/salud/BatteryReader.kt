@@ -35,6 +35,18 @@ class BatteryReader(private val ctx: Context) {
 
     private val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
 
+    private fun propL(id: Int): Long = try {
+        bm.getLongProperty(id)
+    } catch (e: Throwable) {
+        Long.MIN_VALUE
+    }
+
+    private fun propI(id: Int): Int = try {
+        bm.getIntProperty(id)
+    } catch (e: Throwable) {
+        Int.MIN_VALUE
+    }
+
     private fun sys(name: String): Long? = try {
         File("/sys/class/power_supply/battery/$name").readText().trim().toLong()
     } catch (e: Throwable) {
@@ -66,7 +78,7 @@ class BatteryReader(private val ctx: Context) {
         val rawLevel = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         val level = if (rawLevel >= 0 && scale > 0) rawLevel * 100 / scale
-        else bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+        else propI(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
 
         val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
         val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
@@ -108,7 +120,7 @@ class BatteryReader(private val ctx: Context) {
         if (cycles <= 0) cycles = (sys("cycle_count") ?: -1L).toInt()
 
         // Capacidades
-        val cc = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        val cc = propL(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         val chargeMah = if (cc > 0 && cc != Long.MIN_VALUE) norm(cc.toDouble()) else null
         val est = if (chargeMah != null && level >= 5) chargeMah * 100.0 / level else null
         val design = designMah()
@@ -119,7 +131,7 @@ class BatteryReader(private val ctx: Context) {
         var healthPct: Int? = null
         var healthSrc = ""
         if (Build.VERSION.SDK_INT >= 34) {
-            val soh = bm.getIntProperty(10) // BATTERY_PROPERTY_STATE_OF_HEALTH
+            val soh = propI(10) // BATTERY_PROPERTY_STATE_OF_HEALTH
             if (soh in 1..100) {
                 healthPct = soh
                 healthSrc = "Reportado por el sistema"
@@ -143,10 +155,10 @@ class BatteryReader(private val ctx: Context) {
         }
 
         // Corriente / potencia
-        val mA = ma(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
-        val mAavg = ma(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE))
+        val mA = ma(propL(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
+        val mAavg = ma(propL(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE))
         val watts = if (mA != null && voltage > 0) mA * voltage / 1_000_000.0 else null
-        val energy = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
+        val energy = propL(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
 
         // Tiempos
         val remainNow = chargeMah ?: fullMah?.let { it * level / 100.0 }
@@ -155,7 +167,7 @@ class BatteryReader(private val ctx: Context) {
         if (charging) {
             timeLabel = "Tiempo para carga completa"
             var ms = -1L
-            if (Build.VERSION.SDK_INT >= 28) ms = bm.computeChargeTimeRemaining()
+            if (Build.VERSION.SDK_INT >= 28) ms = try { bm.computeChargeTimeRemaining() } catch (e: Throwable) { -1L }
             timeText = when {
                 ms > 0 -> Fmt.duration(ms)
                 mA != null && fullMah != null && remainNow != null ->
