@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -27,6 +28,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
@@ -87,6 +89,11 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.TRANSPARENT
         buildUi()
         ready = true
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+        }
     }
 
     private fun showCrash(trace: String) {
@@ -113,6 +120,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!ready) return
+        if (cfg.getBoolean("screen", true)) ChargeService.start(this)
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         lastIntent = if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -190,6 +198,8 @@ class MainActivity : Activity() {
         infoBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(infoBox)
 
+        root.addView(chargeScreenCard())
+
         val appsCard = card()
         appsCard.addView(tv("Apps con más uso (últimas 24 h)", 14f, GREEN, true))
         appsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -199,6 +209,42 @@ class MainActivity : Activity() {
         scroll.addView(root)
         frame.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(frame)
+    }
+
+    private val cfg get() = getSharedPreferences("cfg", MODE_PRIVATE)
+
+    private fun chargeScreenCard(): LinearLayout {
+        val c = card()
+        c.addView(tv("Pantalla de carga (incluso bloqueado)", 14f, GREEN, true))
+        val sw = Switch(this)
+        sw.text = "Mostrar al conectar el cargador"
+        sw.setTextColor(Color.WHITE)
+        sw.isChecked = cfg.getBoolean("screen", true)
+        sw.setOnCheckedChangeListener { _, on ->
+            cfg.edit().putBoolean("screen", on).apply()
+            if (on) ChargeService.start(this@MainActivity)
+            else stopService(Intent(this@MainActivity, ChargeService::class.java))
+        }
+        sw.setPadding(0, dp(8), 0, dp(4))
+        c.addView(sw)
+        c.addView(tv(
+            "Para que aparezca con el celular bloqueado, concede estos permisos:",
+            12f, GREY
+        ))
+        val pkg = Uri.parse("package:$packageName")
+        c.addView(button("1. Mostrar sobre otras apps") {
+            openSafely(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg))
+        })
+        c.addView(button("2. Notificaciones de pantalla completa") {
+            openSafely(Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", pkg))
+        })
+        c.addView(button("3. Quitar optimización de batería") {
+            openSafely(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        })
+        c.addView(button("Probar pantalla de carga") {
+            startActivity(Intent(this, ChargingActivity::class.java).putExtra("test", true))
+        })
+        return c
     }
 
     // ---------- Datos de batería ----------
